@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Data Discovery</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #f5f5f5; color: #1a1a1a; min-height: 100vh; }
+    header { background: #fff; border-bottom: 1px solid #e5e5e5; padding: 16px 32px; display: flex; align-items: center; gap: 16px; }
+    header h1 { font-size: 18px; font-weight: 600; }
+    #status-bar { font-size: 13px; color: #666; margin-left: auto; display: flex; gap: 8px; align-items: center; }
+    .badge { background: #e8f5e9; color: #2e7d32; border-radius: 12px; padding: 2px 10px; font-size: 12px; font-weight: 500; }
+    main { max-width: 900px; margin: 32px auto; padding: 0 24px; }
+    #search-box { display: flex; gap: 10px; margin-bottom: 24px; }
+    #search-input { flex: 1; padding: 10px 16px; font-size: 15px; border: 1px solid #d0d0d0; border-radius: 8px; outline: none; background: #fff; }
+    #search-input:focus { border-color: #4f80e1; box-shadow: 0 0 0 3px rgba(79,128,225,0.12); }
+    button { padding: 10px 20px; font-size: 14px; font-weight: 500; border: none; border-radius: 8px; cursor: pointer; transition: background 0.15s; }
+    #search-btn { background: #4f80e1; color: #fff; }
+    #search-btn:hover { background: #3a6acf; }
+    #reindex-btn { background: #f0f0f0; color: #444; }
+    #reindex-btn:hover { background: #e0e0e0; }
+    #results { display: flex; flex-direction: column; gap: 10px; }
+    .result-card { background: #fff; border: 1px solid #e5e5e5; border-radius: 10px; padding: 16px 20px; cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s; }
+    .result-card:hover { border-color: #4f80e1; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+    .card-header { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+    .card-table { font-size: 15px; font-weight: 600; }
+    .card-source { font-size: 12px; color: #888; background: #f5f5f5; padding: 2px 8px; border-radius: 6px; }
+    .card-rows { font-size: 12px; color: #aaa; margin-left: auto; }
+    .card-cols span { background: #f0f4ff; color: #3a6acf; border-radius: 4px; padding: 1px 7px; margin: 2px; display: inline-block; font-size: 12px; }
+    #schema-panel { display: none; position: fixed; top: 0; right: 0; bottom: 0; width: 420px; background: #fff; border-left: 1px solid #e5e5e5; box-shadow: -4px 0 20px rgba(0,0,0,0.08); z-index: 100; overflow-y: auto; padding: 24px; }
+    #schema-panel.open { display: block; }
+    #close-panel { float: right; background: none; font-size: 20px; color: #888; padding: 0 4px; }
+    #close-panel:hover { color: #333; }
+    #panel-title { font-size: 17px; font-weight: 600; margin-bottom: 4px; }
+    #panel-source { font-size: 13px; color: #888; margin-bottom: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 20px; }
+    th { text-align: left; padding: 7px 10px; background: #f5f5f5; border-bottom: 1px solid #e5e5e5; font-weight: 500; }
+    td { padding: 7px 10px; border-bottom: 1px solid #f0f0f0; color: #333; }
+    .section-label { font-size: 12px; font-weight: 600; color: #888; text-transform: uppercase; letter-spacing: 0.05em; margin: 16px 0 8px; }
+    .sample-table-wrap { overflow-x: auto; }
+    .sample-table { font-size: 12px; }
+    .sample-table td { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #empty-state { text-align: center; color: #aaa; padding: 60px 0; font-size: 15px; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>🔍 Data Discovery</h1>
+  <div id="status-bar">
+    <span id="sources-info">Loading sources…</span>
+    <button id="reindex-btn" onclick="reindexAll()">Re-index all</button>
+  </div>
+</header>
+<main>
+  <div id="search-box">
+    <input id="search-input" type="text" placeholder="Search tables or columns… (e.g. user, email, order_id)"
+           onkeydown="if(event.key==='Enter') doSearch()">
+    <button id="search-btn" onclick="doSearch()">Search</button>
+  </div>
+  <div id="results">
+    <div id="empty-state">Enter a keyword to search across all indexed sources</div>
+  </div>
+</main>
+<div id="schema-panel">
+  <button id="close-panel" onclick="closePanel()">✕</button>
+  <div id="panel-title">—</div>
+  <div id="panel-source">—</div>
+  <div class="section-label">Columns</div>
+  <table id="panel-columns">
+    <thead><tr><th>Name</th><th>Type</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="section-label">Sample data</div>
+  <div class="sample-table-wrap">
+    <table id="panel-sample" class="sample-table"><thead></thead><tbody></tbody></table>
+  </div>
+</div>
+<script>
+  async function loadSources() {
+    try {
+      const res = await fetch("/api/sources");
+      const sources = await res.json();
+      const el = document.getElementById("sources-info");
+      el.innerHTML = sources.length
+        ? sources.map(s => `<span class="badge">${s.id} (${s.type})</span>`).join(" ")
+        : "No sources configured";
+    } catch { document.getElementById("sources-info").textContent = "Could not load sources"; }
+  }
+
+  async function reindexAll() {
+    const btn = document.getElementById("reindex-btn");
+    btn.textContent = "Indexing…"; btn.disabled = true;
+    try {
+      const sources = await (await fetch("/api/sources")).json();
+      for (const src of sources) {
+        await fetch("/api/index", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ source_id: src.id }),
+        });
+      }
+      btn.textContent = "Done!";
+      setTimeout(() => { btn.textContent = "Re-index all"; btn.disabled = false; }, 1500);
+    } catch { btn.textContent = "Error"; btn.disabled = false; }
+  }
+
+  async function doSearch() {
+    const q = document.getElementById("search-input").value.trim();
+    if (!q) return;
+    document.getElementById("results").innerHTML = "<div style='text-align:center;padding:40px;color:#888'>Searching…</div>";
+    try {
+      const results = await (await fetch(`/api/search?q=${encodeURIComponent(q)}&limit=30`)).json();
+      renderResults(results);
+    } catch { document.getElementById("results").innerHTML = "<div id='empty-state'>Search failed — is the server running?</div>"; }
+  }
+
+  function renderResults(results) {
+    const container = document.getElementById("results");
+    if (!results.length) { container.innerHTML = "<div id='empty-state'>No results found</div>"; return; }
+    container.innerHTML = results.map(r => `
+      <div class="result-card" onclick="openSchema('${r.source_id}', '${r.table_name}')">
+        <div class="card-header">
+          <span class="card-table">${r.table_name}</span>
+          <span class="card-source">${r.source_id}</span>
+          <span class="card-rows">${r.row_count != null ? r.row_count.toLocaleString() + " rows" : ""}</span>
+        </div>
+        <div class="card-cols">
+          ${r.matched_columns.length ? r.matched_columns.map(c => `<span>${c}</span>`).join("") : "<span style='color:#aaa'>no column match</span>"}
+        </div>
+      </div>`).join("");
+  }
+
+  async function openSchema(sourceId, tableName) {
+    document.getElementById("panel-title").textContent = tableName;
+    document.getElementById("panel-source").textContent = sourceId;
+    document.getElementById("panel-columns").querySelector("tbody").innerHTML = "<tr><td colspan='2'>Loading…</td></tr>";
+    document.getElementById("schema-panel").classList.add("open");
+    try {
+      const data = await (await fetch(`/api/schema?source_id=${encodeURIComponent(sourceId)}&table_name=${encodeURIComponent(tableName)}`)).json();
+      renderSchema(data);
+    } catch { document.getElementById("panel-columns").querySelector("tbody").innerHTML = "<tr><td colspan='2'>Failed to load</td></tr>"; }
+  }
+
+  function renderSchema(data) {
+    document.getElementById("panel-columns").querySelector("tbody").innerHTML =
+      data.columns.map(c => `<tr><td>${c.name}</td><td style="color:#888">${c.type}</td></tr>`).join("");
+
+    const sampleHead = document.getElementById("panel-sample").querySelector("thead");
+    const sampleBody = document.getElementById("panel-sample").querySelector("tbody");
+    if (!data.sample_rows?.length) {
+      sampleHead.innerHTML = ""; sampleBody.innerHTML = "<tr><td>No sample data</td></tr>"; return;
+    }
+    const cols = Object.keys(data.sample_rows[0]);
+    sampleHead.innerHTML = `<tr>${cols.map(c => `<th>${c}</th>`).join("")}</tr>`;
+    sampleBody.innerHTML = data.sample_rows.map(row =>
+      `<tr>${cols.map(c => `<td title="${row[c]}">${row[c] ?? ""}</td>`).join("")}</tr>`).join("");
+  }
+
+  function closePanel() { document.getElementById("schema-panel").classList.remove("open"); }
+  document.addEventListener("keydown", e => { if (e.key === "Escape") closePanel(); });
+  loadSources();
+</script>
+</body>
+</html>

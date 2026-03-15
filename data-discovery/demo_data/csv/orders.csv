@@ -1,0 +1,6 @@
+order_id,user_id,product,amount,status,created_at
+1001,1,Laptop,1299.99,delivered,2024-01-15
+1002,2,Phone,799.00,shipped,2024-01-16
+1003,1,Headphones,199.50,pending,2024-01-17
+1004,3,Monitor,449.00,delivered,2024-01-18
+1005,4,Keyboard,89.99,cancelled,2024-01-19

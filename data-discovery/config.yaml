@@ -1,0 +1,8 @@
+sources:
+  - id: main_db
+    type: postgres
+    dsn: postgresql://postgres:harlok1777@localhost:5432/mydb
+
+  - id: csv_data
+    type: csv
+    directory: ./demo_data/csv
