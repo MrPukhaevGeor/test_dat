@@ -129,9 +129,9 @@ async def main():
         try:
             async with connector:
                 await indexer.index_source(connector)
-            print(f"[mcp] indexed source: {sid}", flush=True)
+            print(f"[mcp] indexed source: {sid}", file=sys.stderr, flush=True)
         except Exception as e:
-            print(f"[mcp] failed to index {sid}: {e}", flush=True)
+            print(f"[mcp] failed to index {sid}: {e}", file=sys.stderr, flush=True)
 
     search_engine = SearchEngine(indexer)
 
