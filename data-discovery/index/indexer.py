@@ -20,9 +20,10 @@ class Indexer:
 
     async def index_source(self, connector: BaseConnector) -> int:
         tables = await connector.list_tables()
+        staged = {}
         for table_name in tables:
             meta: TableMeta = await connector.get_table_meta(table_name)
-            self._index[(connector.source_id, table_name)] = IndexEntry(
+            staged[(connector.source_id, table_name)] = IndexEntry(
                 source_id=connector.source_id,
                 table_name=table_name,
                 columns=[c.name for c in meta.columns],
@@ -30,6 +31,9 @@ class Indexer:
                 sample_rows=meta.sample_rows,
                 row_count=meta.row_count,
             )
+        # Replace a source only after the complete refresh succeeds.
+        self._index = {k: v for k, v in self._index.items() if k[0] != connector.source_id}
+        self._index.update(staged)
         return len(tables)
 
     def get_entry(self, source_id: str, table_name: str) -> IndexEntry | None:
